@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Download, AlertTriangle, Search, Eye, Flag, ShieldAlert } from 'lucide-react';
+import { Download, Eye, Flag, ShieldAlert, X } from 'lucide-react';
 import api from '../api';
 import { formatDate } from '../utils';
 
@@ -7,12 +7,11 @@ export default function Violations() {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [selectedViolation, setSelectedViolation] = useState(null);
+  const [acknowledgedIds, setAcknowledgedIds] = useState(new Set());
 
   const fetchViolations = (query = '') => {
-    setLoading(true);
-    // Fetch specifically for violations (filter is handled by calculating breaches from results)
-    api.get(`/audit/results?limit=1000&q=${query}`).then(r => {
-      // The backend returns a list in 'data' based on my previous change
+    api.get(`/audit/results?limit=1000&q=${encodeURIComponent(query)}`).then(r => {
       const allResults = r.data.data || r.data || [];
       setResults(allResults.filter(x => x.violations && x.violations.length > 0));
       setLoading(false);
@@ -29,8 +28,22 @@ export default function Violations() {
     return () => clearTimeout(delayDebounceFn);
   }, [search]);
 
+  const handleSearchChange = (value) => {
+    setLoading(true);
+    setSearch(value);
+  };
+
+  const toggleAcknowledge = (contractId) => {
+    setAcknowledgedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(contractId)) next.delete(contractId);
+      else next.add(contractId);
+      return next;
+    });
+  };
+
   const handleExport = () =>
-    window.open(`${import.meta.env.VITE_API_URL || ''}/api/export/violations.csv`, '_blank');
+    window.open(`${api.defaults.baseURL}/export/violations.csv`, '_blank');
 
   return (
     <div className="animate-in delay-1">
@@ -44,11 +57,14 @@ export default function Violations() {
         </div>
         <div className="flex items-center gap-4">
           <input 
+            id="violations-search"
+            name="violationsSearch"
+            aria-label="Search compliance violations"
             type="text" 
             placeholder="Search Breach/Title..." 
             className="search-input"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             style={{ maxWidth: '400px', width: '100%', flex: 1 }}
           />
           <button className="btn btn-outline" onClick={handleExport}>
@@ -77,8 +93,10 @@ export default function Violations() {
                   <span className="text-sm">No violations found. Your licensing environment is clean!</span>
                 </div>
               </td></tr>
-            ) : results.map((r, i) => (
-              <tr key={i}>
+            ) : results.map((r, i) => {
+              const isAcknowledged = acknowledgedIds.has(r.contract_id);
+              return (
+              <tr key={r.contract_id || i} style={{ opacity: isAcknowledged ? 0.55 : 1 }}>
                 <td className="text-sm font-semibold">{r.contract_id !== 'UNKNOWN' ? r.contract_id : <span className="text-muted italic">No Contract</span>}</td>
                 <td className="text-sm">{r.content_id}</td>
                 <td className="text-sm">
@@ -94,26 +112,66 @@ export default function Violations() {
                   ₹{Math.abs(r.difference).toLocaleString()}
                 </td>
                 <td className="text-sm">
-                  {r.status === 'UNDERPAID'
-                    ? <span className="badge badge-red font-bold">CRITICAL</span>
-                    : <span className="badge badge-amber font-bold">WARNING</span>}
+                  {isAcknowledged ? (
+                    <span className="badge badge-green font-bold">ACKNOWLEDGED</span>
+                  ) : r.status === 'UNDERPAID' ? (
+                    <span className="badge badge-red font-bold">CRITICAL</span>
+                  ) : (
+                    <span className="badge badge-amber font-bold">WARNING</span>
+                  )}
                 </td>
                 <td className="text-sm text-muted">{formatDate(r.timestamp)}</td>
                 <td className="text-right">
                   <div className="flex gap-2 items-center justify-end">
-                    <button className="action-btn action-btn-edit" title="Investigate">
+                    <button
+                      className="action-btn action-btn-edit"
+                      title="Investigate"
+                      onClick={() => setSelectedViolation(r)}
+                    >
                       <Eye size={14}/>
                     </button>
-                    <button className="action-btn action-btn-delete" title="Mark as Resolved">
+                    <button
+                      className="action-btn action-btn-delete"
+                      title={isAcknowledged ? "Unmark Resolved" : "Mark as Acknowledged"}
+                      onClick={() => toggleAcknowledge(r.contract_id)}
+                    >
                       <Flag size={14}/>
                     </button>
                   </div>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
+      )}
+
+      {selectedViolation && (
+        <div className="modal-overlay" onClick={() => setSelectedViolation(null)}>
+          <div className="modal-content" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header flex items-center justify-between">
+              <h3 className="modal-title">Violation Breakdown — {selectedViolation.contract_id}</h3>
+              <button className="icon-btn" onClick={() => setSelectedViolation(null)}><X size={18} /></button>
+            </div>
+            <div className="modal-body space-y-3">
+              <div className="flex justify-between text-sm"><span>Content</span><strong>{selectedViolation.content_id}</strong></div>
+              <div className="flex justify-between text-sm"><span>Studio</span><strong>{selectedViolation.studio || 'Unknown'}</strong></div>
+              <div className="flex justify-between text-sm"><span>Expected</span><strong>₹{selectedViolation.expected?.toLocaleString()}</strong></div>
+              <div className="flex justify-between text-sm"><span>Paid</span><strong>₹{selectedViolation.paid?.toLocaleString()}</strong></div>
+              <div className="flex justify-between text-sm"><span>Financial Impact</span><strong className="text-red">₹{Math.abs(selectedViolation.difference || 0).toLocaleString()}</strong></div>
+              <div>
+                <div className="text-xs font-semibold text-muted uppercase mb-2">Breach Details</div>
+                <ul className="list-disc pl-5 space-y-1 text-sm">
+                  {selectedViolation.violations.map((v, idx) => <li key={idx}>{v}</li>)}
+                </ul>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-outline" onClick={() => setSelectedViolation(null)}>Close</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

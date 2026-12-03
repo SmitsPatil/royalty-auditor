@@ -3,9 +3,9 @@ import {
   Chart as ChartJS,
   ArcElement, Tooltip, Legend,
   CategoryScale, LinearScale, BarElement,
-  PointElement, LineElement
+  PointElement, LineElement, Filler
 } from 'chart.js';
-import { Bar, Doughnut, Line, getElementAtEvent } from 'react-chartjs-2';
+import { Bar, Doughnut, Line } from 'react-chartjs-2';
 import { 
   TrendingDown, TrendingUp, CheckCircle, AlertCircle, 
   FilterX, Database, MousePointer2, Bell, LineChart, Activity
@@ -13,7 +13,7 @@ import {
 import api from '../api';
 import { formatDate } from '../utils';
 
-ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement, PointElement, LineElement);
+ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement, PointElement, LineElement, Filler);
 
 const CATEGORY_COLORS = {
   'Podcast':   '#ef4444',
@@ -26,6 +26,7 @@ const CATEGORY_COLORS = {
 
 const CHART_OPTIONS_BAR = {
   maintainAspectRatio: false,
+  animation: false,
   plugins: { 
     legend: { display: false },
     tooltip: {
@@ -53,6 +54,7 @@ const CHART_OPTIONS_BAR = {
 
 const CHART_OPTIONS_DONUT = {
   maintainAspectRatio: false,
+  animation: false,
   plugins: { 
     legend: { 
       position: 'bottom', 
@@ -336,9 +338,9 @@ export default function Dashboard() {
                 <span className="hero-kpi-chip">avg loss / contract</span>
               </div>
               <div className="hero-kpi-card">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="hero-kpi-label">Underpaid</span>
-                  <span className="severity-badge severity-critical" style={{ width: 'fit-content', padding: '2px 8px' }}>Critical</span>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="hero-kpi-label" style={{ marginBottom: 0 }}>Underpaid</span>
+                  <span className="severity-badge severity-critical whitespace-nowrap" style={{ width: 'fit-content', padding: '2px 8px' }}>Critical</span>
                 </div>
                 <div className="hero-kpi-value-wrap">
                   <span className="hero-kpi-value text-hero-amber">{summary.underpaid || 0}</span>
@@ -347,9 +349,9 @@ export default function Dashboard() {
                 <span className="hero-kpi-chip">Leakage Count</span>
               </div>
               <div className="hero-kpi-card">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="hero-kpi-label">Overpaid</span>
-                  <span className="severity-badge severity-info" style={{ width: 'fit-content', padding: '2px 8px' }}>Audit Error</span>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="hero-kpi-label" style={{ marginBottom: 0 }}>Overpaid</span>
+                  <span className="severity-badge severity-info whitespace-nowrap" style={{ width: 'fit-content', padding: '2px 8px' }}>Audit Error</span>
                 </div>
                 <div className="hero-kpi-value-wrap">
                   <span className="hero-kpi-value text-hero-blue">{summary.overpaid || 0}</span>
@@ -475,7 +477,8 @@ export default function Dashboard() {
           </div>
           <div className="trend-report">
             <Line data={trendData} options={{ 
-              maintainAspectRatio: false, 
+              maintainAspectRatio: false,
+              animation: false,
               plugins: { legend: { display: false }, tooltip: { padding: 12, cornerRadius: 8 } }, 
               scales: { 
                 y: { display: true, grid: { color: '#f3f4f6' }, ticks: { color: '#94a3b8', font: { size: 10 } } }, 
@@ -517,10 +520,11 @@ export default function Dashboard() {
             <Bar data={contentData} options={{ ...CHART_OPTIONS_BAR, indexAxis: 'y' }} />
           </div>
         </div>
-        <div className="mt-8 mb-4 pt-4 border-t border-white/5 flex justify-between items-center opacity-40 text-[10px] uppercase tracking-widest px-2">
-          <span>&copy; 2026 LRAC Enterprise Intelligence</span>
-          <span>Build: 1.0.5 - Holistic Neon Synchronization Active</span>
-        </div>
+      </div>
+
+      <div className="mt-8 mb-4 pt-4 border-t border-slate-200 flex justify-between items-center opacity-60 text-[10px] uppercase tracking-widest px-2">
+        <span>&copy; 2026 LRAC Enterprise Intelligence</span>
+        <span>Build: 1.0.5 - Holistic Synchronization Active</span>
       </div>
     </div>
   );

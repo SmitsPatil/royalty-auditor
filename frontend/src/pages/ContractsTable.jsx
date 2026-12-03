@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
-import { Edit, Trash2, X, Check, AlertTriangle, Upload, Info, FileDown, AlertCircle } from 'lucide-react';
+import { Edit, Trash2, X, Check, AlertTriangle, Upload, AlertCircle } from 'lucide-react';
 import api from '../api';
 import { formatDate } from '../utils';
 import Papa from 'papaparse';
 import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-// Worker configuration for PDF.js
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
+// Worker configuration for PDF.js (bundled locally with Vite)
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 // ─── Delete Confirmation Drawer Component ──────────────────────────
 const DeleteDrawer = ({ isOpen, onCancel, onConfirm, contractId, retentionDays, setRetentionDays, isDeleting }) => {
@@ -79,12 +80,8 @@ const RightIngestionDrawer = ({ isOpen, onClose, title, children, footer }) => {
 
   // Entrance animation trigger
   useEffect(() => {
-    if (isOpen) {
-      const timer = setTimeout(() => setActive(true), 10);
-      return () => clearTimeout(timer);
-    } else {
-      setActive(false);
-    }
+    const timer = setTimeout(() => setActive(isOpen), 10);
+    return () => clearTimeout(timer);
   }, [isOpen]);
 
   // Disable background scroll when drawer is active
@@ -279,16 +276,17 @@ export default function ContractsTable() {
   };
 
   const handleDownloadSample = () => {
-    const headers = ['contract_id', 'content_id', 'studio', 'rate_per_play', 'tier_rate', 'tier_threshold', 'territory', 'start_date', 'end_date'];
+    const headers = ['contract_id', 'content_id', 'studio', 'royalty_rate', 'rate_per_play', 'tier_rate', 'tier_threshold', 'territory', 'start_date', 'end_date'];
     const sample = 'CTR-SAMPLE,CID-101,Sample Studio,12.5,0.05,0.08,5000,"US,UK,IN",2024-01-01,2025-12-31';
-    const csvContent = "data:text/csv;charset=utf-8," + headers.join(',') + "\n" + sample;
-    const encodedUri = encodeURI(csvContent);
+    const blob = new Blob([headers.join(',') + '\n' + sample], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute("download", "sample_contracts.csv");
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const validateData = (data) => {
@@ -302,6 +300,7 @@ export default function ContractsTable() {
 
   const handleFileSelect = async (e) => {
     const file = e.target.files[0];
+    e.target.value = '';
     if (!file) return;
 
     // Reset and start feedback
@@ -409,7 +408,10 @@ export default function ContractsTable() {
         }
     } catch (err) {
         clearInterval(progressInterval);
-        setUploadStatus('error');
+        setErrors([`PARSE ERROR: ${err.message || 'Unable to parse selected file.'}`]);
+        setPreviewData([]);
+        setUploadStep('preview');
+        setUploadStatus('idle');
     }
   };
 
@@ -418,7 +420,7 @@ export default function ContractsTable() {
     try {
       const res = await api.post('/contracts/upload-batch', { contracts: previewData });
       if (res.data?.status === 'success') {
-          alert(`SUCCESS: ${res.data.count} contracts successfully committed to Neon PostgreSQL.`);
+          alert(`SUCCESS: ${res.data.count} contracts successfully committed.`);
           setIsUploadModalOpen(false);
           setUploadStep('select');
           setPreviewData([]);
@@ -445,6 +447,9 @@ export default function ContractsTable() {
         </div>
         <div className="flex items-center gap-4">
           <input 
+            id="contracts-search"
+            name="contractsSearch"
+            aria-label="Search contracts"
             type="text" 
             placeholder="Search Title/Contract/Studio..." 
             className="search-input"

@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, func
-from app.models.schema import AuditResult, Contract, Payment
+from sqlalchemy import or_
+from app.models.schema import AuditResult
 from app.db import get_db
+from app.helpers import latest_active_audit_query
 from app.services.audit_service import AuditService
 from pydantic import BaseModel
 from typing import List, Optional
@@ -29,9 +30,8 @@ class AuditStepParams(BaseModel):
 
 @router.post("/run-step")
 async def run_audit_step(params: AuditStepParams, db: Session = Depends(get_db)):
-    """Runs a single agent step from SQLite and returns only that agent's trace contribution."""
+    """Runs a single agent step from SQLite/Postgres and returns only that agent's trace contribution."""
     try:
-        # Full audit logic with single agent selected
         res = await audit_service.run_audit(db, [params.agent_name], params.filters)
         return res
     except Exception as e:
@@ -39,12 +39,9 @@ async def run_audit_step(params: AuditStepParams, db: Session = Depends(get_db))
 
 @router.get("/results")
 async def get_audit_results(q: str = None, category: str = None, skip: int = 0, limit: int = 200, db: Session = Depends(get_db)):
-    """Return stored audit results from SQLite with pagination and search."""
+    """Return latest stored audit results for active contracts with pagination and search."""
     try:
-        query = db.query(AuditResult)
-        if category:
-            query = query.filter(AuditResult.content_id.ilike(f"{category}%"))
-        
+        query = latest_active_audit_query(db, category=category)
         if q:
             query = query.filter(
                 or_(
@@ -53,7 +50,7 @@ async def get_audit_results(q: str = None, category: str = None, skip: int = 0, 
                     AuditResult.studio.ilike(f"%{q}%")
                 )
             )
-        query = query.order_by(AuditResult.timestamp.desc())
+        query = query.order_by(AuditResult.timestamp.desc(), AuditResult.id.desc())
         total = query.count()
         rows = query.offset(skip).limit(limit).all()
         return {
@@ -68,7 +65,7 @@ async def get_audit_results(q: str = None, category: str = None, skip: int = 0, 
                     "paid":         r.paid,
                     "difference":   r.difference,
                     "status":       r.status,
-                    "violations":   r.violations.split(" | ") if r.violations else [],
+                    "violations":   [v.strip() for v in (r.violations or "").split("|") if v.strip()],
                     "total_plays":  r.total_plays,
                     "timestamp":    r.timestamp,
                 }

@@ -25,7 +25,7 @@ export default function RemovedContracts() {
       await api.post(`/contracts/${id}/restore`);
       // Re-fetch list
       fetchRemoved();
-    } catch (e) {
+    } catch {
       alert("Failed to restore contract");
     } finally {
       setRestoring(null);

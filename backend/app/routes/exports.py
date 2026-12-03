@@ -6,6 +6,7 @@ import io
 from datetime import datetime
 
 from app.db import get_db
+from app.helpers import latest_active_audit_query
 from app.models.schema import Contract, AuditResult
 
 router = APIRouter(prefix="/export", tags=["Exports"])
@@ -15,19 +16,17 @@ def format_date_str(val):
     if not val:
         return ""
     try:
-        # If it's already a datetime object
         if isinstance(val, datetime):
             return val.strftime("%d-%m-%Y")
-        # If it's a string (likely from SQLite or ISO)
-        str_val = str(val).split("T")[0] # handle ISO T separator
+        str_val = str(val).split("T")[0]
         dt = datetime.strptime(str_val, "%Y-%m-%d")
         return dt.strftime("%d-%m-%Y")
-    except:
+    except ValueError:
         return str(val)
 
 @router.get("/contracts_text.txt", response_class=PlainTextResponse)
 def export_contracts_text(db: Session = Depends(get_db)):
-    contracts = db.query(Contract).all()
+    contracts = db.query(Contract).filter(Contract.is_deleted == 0).all()
     lines = ["DIGITAL LICENSE EXPORT\n" + "="*40]
     for c in contracts:
         lines.append(f"Contract ID: {c.contract_id}")
@@ -45,7 +44,7 @@ def export_contracts_text(db: Session = Depends(get_db)):
 
 @router.get("/audit_results.csv")
 def export_audit_results(db: Session = Depends(get_db)):
-    results = db.query(AuditResult).all()
+    results = latest_active_audit_query(db).all()
     
     output = io.StringIO()
     writer = csv.writer(output)
@@ -73,7 +72,7 @@ def export_audit_results(db: Session = Depends(get_db)):
 
 @router.get("/violations.csv")
 def export_violations(db: Session = Depends(get_db)):
-    results = db.query(AuditResult).filter(AuditResult.violations != "").all()
+    results = latest_active_audit_query(db).filter(AuditResult.violations != "").all()
     
     output = io.StringIO()
     writer = csv.writer(output)

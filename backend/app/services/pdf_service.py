@@ -1,26 +1,27 @@
-import pdfplumber
+import io
 import re
+import uuid
+import pdfplumber
 from sqlalchemy.orm import Session
 from app.models.schema import Contract
+
 
 class PDFService:
 
     async def process_pdf(self, file, db: Session):
-        # Read PDF
-        with pdfplumber.open(file.file) as pdf:
+        raw_bytes = await file.read()
+        with pdfplumber.open(io.BytesIO(raw_bytes)) as pdf:
             text = ""
             for page in pdf.pages:
                 extracted = page.extract_text()
                 if extracted:
                     text += extracted + "\n"
 
-        # Extract fields
         data = self.parse_contract(text)
 
-        # Save to SQLite
-        content_id_val = data.get("content_id") or "UNKNOWN"
+        content_id_val = data.get("content_id") or f"UNKNOWN_{uuid.uuid4().hex[:6].upper()}"
         contract = Contract(
-            contract_id="PDF_" + content_id_val,
+            contract_id=f"PDF_{content_id_val}",
             content_id=content_id_val,
             studio="Unknown",
             rate_per_play=0.0,
@@ -43,21 +44,12 @@ class PDFService:
             match = re.search(pattern, text, re.IGNORECASE)
             return match.group(1).strip() if match else None
 
-        # Content (more precise)
         content = safe(r'movie\s+[“"]([^”"]+)[”"]')
-
-        # Territory
         territory = safe(r'(India|US|UK|CA|IN)\s+region')
-
-        # Dates
-        start_date = safe(r'Start Date:\s*([\w\s,]+)')
-        end_date = safe(r'End Date:\s*([\w\s,]+)')
-
-        # Royalty
-        royalty = safe(r'(\d+)%')
-
-        # Minimum guarantee
-        min_guarantee = safe(r'₹\s?([\d,]+)')
+        start_date = safe(r'Start Date:\s*([\w\s,-]+)')
+        end_date = safe(r'End Date:\s*([\w\s,-]+)')
+        royalty = safe(r'(\d+(?:\.\d+)?)\s*%')
+        min_guarantee = safe(r'[₹$]\s?([\d,]+)')
 
         return {
             "content_id": content,

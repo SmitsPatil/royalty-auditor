@@ -10,28 +10,34 @@ export default function PaymentsTable() {
   const [search, setSearch] = useState('');
 
   const fetchPayments = (currentSkip, query = '') => {
-    api.get(`/payments?limit=100&skip=${currentSkip}&q=${query}`).then(r => {
-      // Handle both new and old backend structures
+    api.get(`/payments?limit=100&skip=${currentSkip}&q=${encodeURIComponent(query)}`).then(r => {
       const data = r.data.data || r.data || [];
-      if (data.length < 100) setHasMore(false);
+      setHasMore(data.length >= 100);
       if (currentSkip === 0) {
         setPayments(data);
       } else {
         setPayments(prev => [...prev, ...data]);
       }
       setLoading(false);
+    }).catch(err => {
+      console.error("Failed to fetch payments", err);
+      setLoading(false);
     });
   };
 
   useEffect(() => {
-    setLoading(true);
-    setSkip(0);
-    setHasMore(true);
     const delayDebounceFn = setTimeout(() => {
       fetchPayments(0, search);
     }, 400);
     return () => clearTimeout(delayDebounceFn);
   }, [search]);
+
+  const handleSearchChange = (value) => {
+    setLoading(true);
+    setSkip(0);
+    setHasMore(true);
+    setSearch(value);
+  };
 
   const loadMore = () => {
     const nextSkip = skip + 100;
@@ -49,11 +55,14 @@ export default function PaymentsTable() {
         </div>
         <div className="flex items-center gap-4">
           <input 
+            id="payments-search"
+            name="paymentsSearch"
+            aria-label="Search payments"
             type="text" 
             placeholder="Search Payment/Content ID..." 
             className="search-input"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             style={{ width: '280px' }}
           />
           <span className="badge badge-green">{payments.length} visible</span>

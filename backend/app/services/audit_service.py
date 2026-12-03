@@ -1,8 +1,7 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from app.models.schema import Contract, Log, Payment, AuditResult
-from datetime import datetime
-import json
+from app.helpers import utc_now_iso
 
 class AuditService:
 
@@ -10,7 +9,7 @@ class AuditService:
         trace = []
         
         def add_trace(agent, message, data=None):
-            trace.append({"agent": agent, "message": message, "data": data, "timestamp": datetime.utcnow().isoformat()})
+            trace.append({"agent": agent, "message": message, "data": data, "timestamp": utc_now_iso()})
 
         # 1. Planner Agent
         add_trace("PlannerAgent", "Starting royalty audit pipeline", {"filters": filters})
@@ -32,53 +31,75 @@ class AuditService:
         contracts = contracts_query.all()
         add_trace("ContractReaderAgent", f"Loaded {len(contracts)} active contracts", [c.contract_id for c in contracts])
 
-        # Clear previous results if full run
-        if not filters:
-            db.query(AuditResult).delete()
-            db.commit()
+        # Only persist AuditResult rows on full runs or when ReporterAgent executes
+        should_persist = (selected_agents is None) or ("ReporterAgent" in selected_agents)
+        if should_persist:
+            if not filters:
+                db.query(AuditResult).delete()
+                db.commit()
+            elif contracts:
+                db.query(AuditResult).filter(
+                    AuditResult.contract_id.in_([c.contract_id for c in contracts])
+                ).delete(synchronize_session=False)
+                db.commit()
 
         summary = {
             "total_contracts": len(contracts),
             "violations_count": 0,
-            "leakage_sum": 0,
-            "overpaid_sum": 0,
+            "leakage_sum": 0.0,
+            "overpaid_sum": 0.0,
+            "total_leakage": 0.0,
             "ok_count": 0,
-            "anomalies": []
+            "anomalies": [],
+            "timestamp": utc_now_iso(),
         }
 
         for contract in contracts:
+            # Match logs linked by contract_id, or unlinked logs matching content_id
+            log_match = or_(
+                Log.contract_id == contract.contract_id,
+                (or_(Log.contract_id.is_(None), Log.contract_id == "")) & (Log.content_id == contract.content_id),
+            )
+
             # 3. Usage Agent
-            usage_query = db.query(func.sum(Log.plays)).filter(Log.contract_id == contract.contract_id)
+            usage_query = db.query(func.sum(Log.plays)).filter(log_match)
             
             # Territory filtering
-            if contract.territory and contract.territory != "Unknown":
-                allowed_territories = [t.strip().upper() for t in contract.territory.split(",")]
-                usage_query = usage_query.filter(func.upper(Log.country).in_(allowed_territories))
+            allowed_territories = None
+            if contract.territory and contract.territory not in ["Unknown", "Global", "*"]:
+                allowed_territories = [t.strip().upper() for t in contract.territory.split(",") if t.strip()]
+                if allowed_territories:
+                    usage_query = usage_query.filter(func.upper(Log.country).in_(allowed_territories))
             
-            # Date range filtering
-            if contract.start_date:
-                usage_query = usage_query.filter(Log.timestamp >= contract.start_date)
-            if contract.end_date:
-                usage_query = usage_query.filter(Log.timestamp <= contract.end_date)
+            # Date range filtering (compare YYYY-MM-DD prefix so logs on end_date are included)
+            log_day = func.substr(Log.timestamp, 1, 10)
+            start_day = contract.start_date[:10] if contract.start_date and contract.start_date != "Unknown" else None
+            end_day = contract.end_date[:10] if contract.end_date and contract.end_date != "Unknown" else None
+            if start_day:
+                usage_query = usage_query.filter(log_day >= start_day)
+            if end_day:
+                usage_query = usage_query.filter(log_day <= end_day)
 
             total_plays = usage_query.scalar() or 0
             add_trace("UsageAgent", f"Calculated usage for {contract.contract_id}", {"plays": total_plays})
 
             # 4. Royalty Calculation Agent
-            expected_royalty = 0
+            expected_royalty = 0.0
             if total_plays > 0:
-                # Tiered calculation
-                if contract.tier_threshold > 0 and total_plays > contract.tier_threshold:
+                if (contract.tier_threshold or 0) > 0 and total_plays > contract.tier_threshold:
                     base_plays = contract.tier_threshold
                     tier_plays = total_plays - base_plays
-                    expected_royalty = (base_plays * contract.rate_per_play) + (tier_plays * contract.tier_rate)
+                    expected_royalty = (base_plays * (contract.rate_per_play or 0)) + (tier_plays * (contract.tier_rate or 0))
                 else:
-                    expected_royalty = total_plays * contract.rate_per_play
+                    expected_royalty = total_plays * (contract.rate_per_play or 0)
             
-            add_trace("RoyaltyAgent", f"Calculated expected royalty for {contract.contract_id}", {"expected": expected_royalty})
+            add_trace("RoyaltyAgent", f"Calculated expected royalty for {contract.contract_id}", {"expected": round(expected_royalty, 2)})
 
             # 5. Ledger Agent
-            paid_amount = db.query(func.sum(Payment.amount_paid)).filter(Payment.contract_id == contract.contract_id).scalar() or 0
+            paid_amount = round(
+                db.query(func.sum(Payment.amount_paid)).filter(Payment.contract_id == contract.contract_id).scalar() or 0.0,
+                2,
+            )
             add_trace("LedgerAgent", f"Retrieved payment records for {contract.contract_id}", {"paid": paid_amount})
 
             # 6. Audit & Violation Agents
@@ -87,23 +108,37 @@ class AuditService:
             status = "OK"
             violations = []
 
-            if difference < -0.01:
+            if expected_royalty > 0 and paid_amount == 0:
                 status = "UNDERPAID"
-                violations.append(f"Underpayment detected: ${abs(difference)}")
+                violations.append(f"Missing payment detected: ₹{expected_royalty}")
+                summary["leakage_sum"] += expected_royalty
+            elif difference < -0.01:
+                status = "UNDERPAID"
+                violations.append(f"Underpayment detected: ₹{abs(difference)}")
                 summary["leakage_sum"] += abs(difference)
             elif difference > 0.01:
                 status = "OVERPAID"
-                violations.append(f"Overpayment detected: ${difference}")
+                violations.append(f"Overpayment detected: ₹{difference}")
                 summary["overpaid_sum"] += difference
             else:
                 summary["ok_count"] += 1
 
             # Check for territory mismatch in logs (Violation Agent)
-            if contract.territory and contract.territory not in ["Unknown", "Global"]:
-                allowed = [t.strip().upper() for t in contract.territory.split(",")]
-                illegal_plays = db.query(Log).filter(Log.contract_id == contract.contract_id, func.upper(Log.country).notin_(allowed)).count()
+            if allowed_territories:
+                illegal_plays = db.query(Log).filter(log_match, func.upper(Log.country).notin_(allowed_territories)).count()
                 if illegal_plays > 0:
-                    violations.append(f"Territory mismatch: {illegal_plays} plays outside {contract.territory}")
+                    violations.append(f"Territory mismatch: {illegal_plays} logs outside {contract.territory}")
+
+            # Check for expired / out-of-window plays (Violation Agent)
+            if start_day or end_day:
+                date_conditions = []
+                if start_day:
+                    date_conditions.append(log_day < start_day)
+                if end_day:
+                    date_conditions.append(log_day > end_day)
+                out_of_window = db.query(Log).filter(log_match, or_(*date_conditions)).count()
+                if out_of_window > 0:
+                    violations.append(f"Expiry violation: {out_of_window} logs outside contract dates")
 
             add_trace("AuditAgent", f"Audit completed for {contract.contract_id}", {"status": status, "diff": difference})
             if violations:
@@ -121,26 +156,31 @@ class AuditService:
                 })
 
             # 7. Reporter Agent (Save Result)
-            res = AuditResult(
-                contract_id=contract.contract_id,
-                content_id=contract.content_id,
-                studio=contract.studio,
-                expected=expected_royalty,
-                paid=paid_amount,
-                difference=difference,
-                status=status,
-                violations="|".join(violations),
-                total_plays=total_plays,
-                timestamp=datetime.utcnow().isoformat()
-            )
-            db.merge(res)
-            add_trace("ReporterAgent", f"Saved audit report for {contract.contract_id}")
+            if should_persist:
+                res = AuditResult(
+                    contract_id=contract.contract_id,
+                    content_id=contract.content_id,
+                    studio=contract.studio,
+                    expected=expected_royalty,
+                    paid=paid_amount,
+                    difference=difference,
+                    status=status,
+                    violations="|".join(violations),
+                    total_plays=total_plays,
+                    timestamp=utc_now_iso()
+                )
+                db.add(res)
+            add_trace("ReporterAgent", f"Saved audit report for {contract.contract_id}" if should_persist else f"Prepared audit report for {contract.contract_id}")
 
-        # Final Success Rate
+        # Final Success Rate & Totals
+        summary["leakage_sum"] = round(summary["leakage_sum"], 2)
+        summary["overpaid_sum"] = round(summary["overpaid_sum"], 2)
+        summary["total_leakage"] = round(summary["leakage_sum"] + summary["overpaid_sum"], 2)
         summary["success_rate"] = round((summary["ok_count"] / summary["total_contracts"]) * 100, 1) if summary["total_contracts"] > 0 else 100
         summary["anomalies"] = sorted(summary["anomalies"], key=lambda x: abs(x["difference"]), reverse=True)[:5]
 
-        db.commit()
+        if should_persist:
+            db.commit()
         
         # Filter trace by selected agents if requested
         if selected_agents:

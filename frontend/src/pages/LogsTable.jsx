@@ -10,29 +10,35 @@ export default function LogsTable() {
   const [search, setSearch] = useState('');
 
   const fetchLogs = (currentSkip, query = '') => {
-    api.get(`/logs?limit=200&skip=${currentSkip}&q=${query}`).then(r => {
-      // Handle the paginated backend response
+    api.get(`/logs?limit=200&skip=${currentSkip}&q=${encodeURIComponent(query)}`).then(r => {
       const data = r.data.data || r.data || [];
-      if (data.length < 200) setHasMore(false);
-      
+      setHasMore(data.length >= 200);
+
       if (currentSkip === 0) {
         setLogs(data);
       } else {
         setLogs(prev => [...prev, ...data]);
       }
       setLoading(false);
+    }).catch(err => {
+      console.error("Failed to fetch logs", err);
+      setLoading(false);
     });
   };
 
   useEffect(() => {
-    setLoading(true);
-    setSkip(0);
-    setHasMore(true);
     const delayDebounceFn = setTimeout(() => {
       fetchLogs(0, search);
     }, 400);
     return () => clearTimeout(delayDebounceFn);
   }, [search]);
+
+  const handleSearchChange = (value) => {
+    setLoading(true);
+    setSkip(0);
+    setHasMore(true);
+    setSearch(value);
+  };
 
   const loadMore = () => {
     const nextSkip = skip + 200;
@@ -49,11 +55,14 @@ export default function LogsTable() {
         </div>
         <div className="flex items-center gap-4">
           <input 
+            id="logs-search"
+            name="logsSearch"
+            aria-label="Search streaming logs"
             type="text" 
             placeholder="Search by Play/Content/Contract ID..." 
             className="search-input"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             style={{ maxWidth: '400px', width: '100%', flex: 1 }}
           />
           <span className="badge badge-purple">{logs.length} visible</span>

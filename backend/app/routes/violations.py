@@ -2,17 +2,18 @@ from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
 from app.models.schema import AuditResult
 from app.db import get_db
+from app.helpers import latest_active_audit_query
 
 router = APIRouter(prefix="/violations", tags=["Violations"])
 
 @router.get("")
 async def get_violations(db: Session = Depends(get_db)):
     """
-    Returns all audit results from SQLite that have one or more violations,
+    Returns latest audit results for active contracts that have one or more violations,
     enriched with a classified `violation_types` list.
     """
     try:
-        rows = db.query(AuditResult).filter(AuditResult.violations != "").all()
+        rows = latest_active_audit_query(db).filter(AuditResult.violations != "").all()
         result = []
 
         for r in rows:
@@ -49,9 +50,9 @@ async def get_violations(db: Session = Depends(get_db)):
 
 @router.get("/summary")
 async def get_violations_summary(db: Session = Depends(get_db)):
-    """Violation counts grouped by type from SQLite — for the doughnut chart."""
+    """Violation counts grouped by type from latest active audit results."""
     try:
-        rows = db.query(AuditResult).all()
+        rows = latest_active_audit_query(db).all()
         counts = {
             "territory":       0,
             "expiry":          0,

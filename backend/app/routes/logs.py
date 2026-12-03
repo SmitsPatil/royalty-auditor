@@ -10,10 +10,13 @@ log_service = LogService()
 
 @router.post("/upload")
 async def upload_logs(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    if not file.filename.endswith(".csv"):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files allowed")
     content = await file.read()
-    return await log_service.upload_logs_csv(content.decode("utf-8"), db)
+    try:
+        return await log_service.upload_logs_csv(content.decode("utf-8-sig"), db)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse logs CSV: {e}")
 
 @router.get("")
 async def get_logs(q: str = None, skip: int = 0, limit: int = 200, db: Session = Depends(get_db)):

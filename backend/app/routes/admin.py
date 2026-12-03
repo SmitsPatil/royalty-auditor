@@ -1,8 +1,15 @@
+import logging
+from pathlib import Path
+import sys
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.db import get_db
+
+BACKEND_DIR = str(Path(__file__).resolve().parent.parent.parent)
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
 from reset_dataset import perform_dataset_reset
-import logging
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 

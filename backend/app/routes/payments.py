@@ -10,11 +10,11 @@ payment_service = PaymentService()
 
 @router.post("/upload")
 async def upload_payments(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    if not file.filename.endswith(".csv"):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files are allowed")
     content = await file.read()
     try:
-        return await payment_service.upload_payments_csv(content.decode("utf-8"), db)
+        return await payment_service.upload_payments_csv(content.decode("utf-8-sig"), db)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

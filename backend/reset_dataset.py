@@ -8,8 +8,8 @@ from sqlalchemy import func
 # Add current directory to path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from app.db import SessionLocal, engine
-from app.models.schema import Base, Contract, Log, Payment, AuditResult
+from app.db import SessionLocal, init_db
+from app.models.schema import Contract, ContractVersion, Log, Payment, AuditResult
 from app.services.audit_service import AuditService
 import asyncio
 
@@ -22,9 +22,11 @@ async def perform_dataset_reset(db: Session):
     100 Under, 250 Over, 650 OK.
     Zero floating point noise due to sync'd rounding.
     """
+    init_db()
     print("--- 1. Purging existing dataset ---")
     try:
         db.query(AuditResult).delete()
+        db.query(ContractVersion).delete()
         db.query(Log).delete()
         db.query(Payment).delete()
         db.query(Contract).delete()

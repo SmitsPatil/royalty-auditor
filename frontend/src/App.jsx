@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom';
 import { 
   LayoutDashboard, Database, Activity, FileText, FileX, 
@@ -129,7 +129,7 @@ function Sidebar({ isCollapsed }) {
       <div className="sidebar-footer">
         <div className="sidebar-footer-divider"></div>
         <a 
-          href={`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/docs`} 
+          href={import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/docs` : (window.location.hostname === 'localhost' ? 'http://localhost:8000/docs' : '/api/docs')} 
           target="_blank" 
           rel="noreferrer"
           title="API Documentation"

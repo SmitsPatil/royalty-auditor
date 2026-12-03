@@ -1,14 +1,16 @@
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from app.db import get_db
+from app.db import get_db, init_db, IS_SQLITE
 import os
 
 from app.routes import payments, audit, contracts, logs, analytics, violations, pdf_contract, exports, admin
 
+init_db()
+
 IS_VERCEL = os.getenv("VERCEL") == "1"
 app = FastAPI(
-    title="Digital Licensing & Royalty Auditor", 
+    title="Digital Licensing & Royalty Auditor",
     root_path="/api" if IS_VERCEL else ""
 )
 
@@ -45,6 +47,7 @@ def test_db(db: Session = Depends(get_db)):
         # Try to count contracts as a simple connectivity test
         from app.models.schema import Contract
         count = db.query(Contract).count()
-        return {"status": "SQLite/SQLAlchemy working ✅", "contracts_count": count}
+        backend_name = "SQLite" if IS_SQLITE else "PostgreSQL"
+        return {"status": f"{backend_name}/SQLAlchemy working", "contracts_count": count}
     except Exception as e:
         return {"error": str(e)}
