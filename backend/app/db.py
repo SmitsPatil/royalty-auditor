@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import tempfile
 from pathlib import Path
@@ -12,8 +13,9 @@ IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV")) or not os.acces
 SQLITE_PATH = (Path(tempfile.gettempdir()) / "lrac.db") if IS_VERCEL else (BACKEND_DIR / "lrac.db")
 DEFAULT_SQLITE_URL = f"sqlite:///{SQLITE_PATH.as_posix()}"
 
-# Unsupported query params injected by some managed Postgres/Prisma/Neon URLs that crash psycopg2
+# Unsupported query params injected by some managed Postgres/Prisma/Neon URLs
 _UNSUPPORTED_PG_PARAMS = {"pgbouncer", "connection_limit", "pool_timeout", "schema", "supa", "channel_binding"}
+_HAS_PSYCOPG3 = importlib.util.find_spec("psycopg") is not None
 
 
 def _sanitize_database_url(raw_url: str) -> str:
@@ -22,6 +24,10 @@ def _sanitize_database_url(raw_url: str) -> str:
         url = url.replace("postgres://", "postgresql://", 1)
     elif url.startswith("postgres+"):
         url = "postgresql+" + url[len("postgres+"):]
+    if url.startswith("postgresql://") and _HAS_PSYCOPG3:
+        url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+    elif url.startswith("postgresql+psycopg://") and not _HAS_PSYCOPG3:
+        url = url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     if url.startswith("postgresql"):
         parsed = urlparse(url)
         if parsed.query:
