@@ -11,10 +11,7 @@
     },
     {
       "src": "api/index.py",
-      "use": "@vercel/python",
-      "config": {
-        "includeFiles": "backend/**"
-      }
+      "use": "@vercel/python"
     }
   ],
   "routes": [
