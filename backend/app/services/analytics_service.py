@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import String, cast, func
 from app.models.schema import AuditResult, Contract
 from app.helpers import latest_active_audit_query
 from datetime import datetime, timedelta
@@ -130,14 +130,15 @@ class AnalyticsService:
         # 6. Trend Analysis (Last 7 Days)
         now = datetime.now()
         start_date = (now - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
+        day_expr = func.substr(cast(AuditResult.timestamp, String), 1, 10)
         trend_stats = (
             active_latest_base()
-            .filter(AuditResult.timestamp >= start_date.strftime("%Y-%m-%d"))
+            .filter(cast(AuditResult.timestamp, String) >= start_date.strftime("%Y-%m-%d"))
             .with_entities(
-                func.substr(AuditResult.timestamp, 1, 10).label("day"),
+                day_expr.label("day"),
                 func.sum(func.abs(AuditResult.difference)).label("daily_sum"),
             )
-            .group_by("day")
+            .group_by(day_expr)
             .all()
         )
 

@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import func, or_
+from sqlalchemy import String, cast, func, or_
 from app.models.schema import Contract, Log, Payment, AuditResult
 from app.helpers import utc_now_iso
 
@@ -72,7 +72,7 @@ class AuditService:
                     usage_query = usage_query.filter(func.upper(Log.country).in_(allowed_territories))
             
             # Date range filtering (compare YYYY-MM-DD prefix so logs on end_date are included)
-            log_day = func.substr(Log.timestamp, 1, 10)
+            log_day = func.substr(cast(Log.timestamp, String), 1, 10)
             start_day = contract.start_date[:10] if contract.start_date and contract.start_date != "Unknown" else None
             end_day = contract.end_date[:10] if contract.end_date and contract.end_date != "Unknown" else None
             if start_day:

@@ -1,7 +1,7 @@
 import io
 import re
 import uuid
-import pdfplumber
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app.models.schema import Contract
 
@@ -9,6 +9,11 @@ from app.models.schema import Contract
 class PDFService:
 
     async def process_pdf(self, file, db: Session):
+        try:
+            import pdfplumber
+        except ImportError as exc:
+            raise HTTPException(status_code=501, detail=f"PDF parser dependency missing: {exc}")
+
         raw_bytes = await file.read()
         with pdfplumber.open(io.BytesIO(raw_bytes)) as pdf:
             text = ""

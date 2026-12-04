@@ -5,12 +5,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.db import get_db
 
-BACKEND_DIR = str(Path(__file__).resolve().parent.parent.parent)
-if BACKEND_DIR not in sys.path:
-    sys.path.insert(0, BACKEND_DIR)
-
-from reset_dataset import perform_dataset_reset
-
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
 @router.post("/reset-dataset")
@@ -20,6 +14,11 @@ async def reset_dataset(db: Session = Depends(get_db)):
     Used for production calibration.
     """
     try:
+        backend_dir = str(Path(__file__).resolve().parent.parent.parent)
+        if backend_dir not in sys.path:
+            sys.path.insert(0, backend_dir)
+        from reset_dataset import perform_dataset_reset
+
         logging.info("Starting production dataset reset...")
         result = await perform_dataset_reset(db)
         return {

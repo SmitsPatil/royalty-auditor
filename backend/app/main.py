@@ -1,18 +1,28 @@
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
-from app.db import get_db, init_db, IS_SQLITE
+from app.db import get_db, init_db, IS_SQLITE, get_db_init_error
 import os
 
 from app.routes import payments, audit, contracts, logs, analytics, violations, pdf_contract, exports, admin
 
-init_db()
+# Attempt schema initialization on startup without crashing module import on transient DB errors
+init_db(raise_on_error=False)
 
-IS_VERCEL = os.getenv("VERCEL") == "1"
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
 app = FastAPI(
     title="Digital Licensing & Royalty Auditor",
     root_path="/api" if IS_VERCEL else ""
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"{type(exc).__name__}: {exc}"},
+    )
 
 app.add_middleware(
     CORSMiddleware,
@@ -34,7 +44,13 @@ app.include_router(admin.router)
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "service": "LRAC API", "version": "1.0.0"}
+    return {
+        "status": "ok",
+        "service": "LRAC API",
+        "version": "1.0.0",
+        "db_dialect": "sqlite" if IS_SQLITE else "postgresql",
+        "db_init_error": get_db_init_error(),
+    }
 
 @app.get("/")
 def root():
