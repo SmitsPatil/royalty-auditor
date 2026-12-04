@@ -50,6 +50,10 @@ class AuditService:
             "overpaid_sum": 0.0,
             "total_leakage": 0.0,
             "ok_count": 0,
+            "good_total": 0,
+            "error_total": 0,
+            "good_contracts": [],
+            "error_contracts": [],
             "anomalies": [],
             "timestamp": utc_now_iso(),
         }
@@ -145,8 +149,21 @@ class AuditService:
                 summary["violations_count"] += len(violations)
                 add_trace("ViolationAgent", f"Detected {len(violations)} violations", {"details": violations})
 
-            # Anomaly tracking
+            # Good vs Problem tracking
+            contract_item = {
+                "contract_id": contract.contract_id,
+                "content_id": contract.content_id,
+                "studio": contract.studio,
+                "total_plays": int(total_plays),
+                "expected": expected_royalty,
+                "paid": paid_amount,
+                "difference": difference,
+                "status": status,
+                "violations": violations,
+            }
             if status != "OK" or violations:
+                summary["error_total"] += 1
+                summary["error_contracts"].append({**contract_item, "violations_count": len(violations)})
                 summary["anomalies"].append({
                     "contract_id": contract.contract_id,
                     "content_id": contract.content_id,
@@ -154,6 +171,10 @@ class AuditService:
                     "difference": difference,
                     "violations": len(violations)
                 })
+            else:
+                summary["good_total"] += 1
+                if len(summary["good_contracts"]) < 200:
+                    summary["good_contracts"].append(contract_item)
 
             # 7. Reporter Agent (Save Result)
             if should_persist:
@@ -177,6 +198,9 @@ class AuditService:
         summary["overpaid_sum"] = round(summary["overpaid_sum"], 2)
         summary["total_leakage"] = round(summary["leakage_sum"] + summary["overpaid_sum"], 2)
         summary["success_rate"] = round((summary["ok_count"] / summary["total_contracts"]) * 100, 1) if summary["total_contracts"] > 0 else 100
+        summary["error_contracts"] = sorted(
+            summary["error_contracts"], key=lambda x: (abs(x["difference"]), len(x["violations"])), reverse=True
+        )[:200]
         summary["anomalies"] = sorted(summary["anomalies"], key=lambda x: abs(x["difference"]), reverse=True)[:5]
 
         if should_persist:

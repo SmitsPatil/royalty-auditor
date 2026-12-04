@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db, init_db, IS_SQLITE, get_db_init_error
 import os
 
-from app.routes import payments, audit, contracts, logs, analytics, violations, pdf_contract, exports, admin
+from app.routes import payments, audit, contracts, logs, analytics, violations, pdf_contract, exports, admin, ai
 
 # Attempt schema initialization on startup without crashing module import on transient DB errors
 init_db(raise_on_error=False)
@@ -41,6 +41,7 @@ app.include_router(violations.router)
 app.include_router(pdf_contract.router)
 app.include_router(exports.router)
 app.include_router(admin.router)
+app.include_router(ai.router)
 
 @app.get("/health")
 def health_check():

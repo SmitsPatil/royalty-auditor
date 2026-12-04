@@ -696,13 +696,13 @@ export default function AgentTrace() {
         </div>
       </div>
 
-      {/* ── Executive Audit Summary & Anomalies ── */}
+      {/* ── Executive Audit Summary: Good vs Problem Verification ── */}
       {summary ? (
-        <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-6 space-y-5">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <Target size={18} className="text-blue-600" />
-              <h2 className="text-base font-bold text-slate-900">Audit Execution Summary</h2>
+              <h2 className="text-base font-bold text-slate-900">Audit Execution Summary — Good vs. Error Breakdown</h2>
             </div>
             <span className="text-xs text-slate-400 flex items-center gap-1.5">
               <ShieldCheck size={14} className="text-emerald-600" />
@@ -710,74 +710,131 @@ export default function AgentTrace() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Contracts Audited</div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Audited</div>
               <div className="text-2xl font-extrabold text-slate-900 mt-1">{summary.total_contracts}</div>
               <div className="text-xs text-slate-500 mt-0.5">Processed batch</div>
             </div>
+            <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Good (Clean)</div>
+              <div className="text-2xl font-extrabold text-emerald-600 mt-1">{summary.good_total ?? summary.ok_count ?? 0}</div>
+              <div className="text-xs text-emerald-700/80 mt-0.5">Zero issues found</div>
+            </div>
+            <div className="p-4 rounded-xl bg-red-50/70 border border-red-200/80">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-red-700">Has Problem</div>
+              <div className="text-2xl font-extrabold text-red-600 mt-1">{summary.error_total ?? (summary.error_contracts?.length || 0)}</div>
+              <div className="text-xs text-red-700/80 mt-0.5">Needs attention</div>
+            </div>
             <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200/70">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700">Violations Found</div>
-              <div className="text-2xl font-extrabold text-amber-600 mt-1">{summary.violations_count}</div>
-              <div className="text-xs text-amber-700/80 mt-0.5">Rule &amp; ledger hits</div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700">Revenue at Risk</div>
+              <div className="text-2xl font-extrabold text-amber-600 mt-1">₹{(summary.total_leakage || 0).toLocaleString()}</div>
+              <div className="text-xs text-amber-700/80 mt-0.5">Underpaid + overpaid</div>
             </div>
-            <div className="p-4 rounded-xl bg-red-50/60 border border-red-200/70">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-red-700">Revenue at Risk</div>
-              <div className="text-2xl font-extrabold text-red-600 mt-1">₹{(summary.total_leakage || 0).toLocaleString()}</div>
-              <div className="text-xs text-red-700/80 mt-0.5">Underpaid + overpaid delta</div>
-            </div>
-            <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200/70">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Success Rate</div>
-              <div className="text-2xl font-extrabold text-emerald-600 mt-1">{summary.success_rate}%</div>
-              <div className="text-xs text-emerald-700/80 mt-0.5">Clean compliance</div>
+            <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/70">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700">Success Rate</div>
+              <div className="text-2xl font-extrabold text-blue-600 mt-1">{summary.success_rate}%</div>
+              <div className="text-xs text-blue-700/80 mt-0.5">Healthy compliance</div>
             </div>
           </div>
 
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Content ID</th>
-                  <th>Contract ID</th>
-                  <th>Status</th>
-                  <th>Financial Delta</th>
-                  <th>Violations</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary.anomalies && summary.anomalies.length > 0 ? (
-                  summary.anomalies.map((anom, i) => (
-                    <tr key={i}>
-                      <td className="font-semibold text-sm">{anom.content_id}</td>
-                      <td className="font-mono text-xs text-slate-500">{anom.contract_id}</td>
-                      <td>
-                        <span className={`badge ${
-                          anom.status === 'OK' ? 'badge-green' :
-                          anom.status === 'UNDERPAID' ? 'badge-red' : 'badge-amber'
-                        }`}>
-                          {anom.status}
-                        </span>
-                      </td>
-                      <td className={`text-sm font-bold ${anom.difference < 0 ? 'text-red' : anom.difference > 0 ? 'text-amber' : 'text-green'}`}>
-                        {anom.difference > 0 ? '+' : ''}₹{anom.difference.toLocaleString()}
-                      </td>
-                      <td className="text-sm font-semibold text-amber-600">{anom.violations}</td>
-                    </tr>
+          {/* Side-by-Side Good vs Problem Section */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {/* GOOD / COMPLIANT */}
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/20 overflow-hidden flex flex-col">
+              <div className="px-4 py-3 bg-emerald-50 border-b border-emerald-200/80 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 size={16} className="text-emerald-600" />
+                  <span className="text-sm font-bold text-emerald-950">Good Contracts (Verified Clean)</span>
+                </div>
+                <span className="badge badge-green">
+                  {summary.good_total ?? summary.ok_count ?? 0} Good
+                </span>
+              </div>
+
+              <div className="p-3 space-y-2 max-h-[340px] overflow-y-auto">
+                {(summary.good_contracts || []).length > 0 ? (
+                  summary.good_contracts.map((item) => (
+                    <div
+                      key={item.contract_id}
+                      className="p-3 rounded-lg bg-white border border-emerald-100 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900 font-mono">{item.contract_id}</span>
+                          <span className="text-xs font-semibold text-slate-700 truncate">{item.content_id}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {item.studio} · {item.total_plays?.toLocaleString()} plays · Paid ₹{item.paid?.toLocaleString()}
+                        </div>
+                      </div>
+                      <span className="badge badge-green shrink-0">GOOD</span>
+                    </div>
                   ))
                 ) : (
-                  <tr>
-                    <td colSpan={5} className="text-center py-8 text-sm text-slate-400">
-                      No anomalies detected in this audit run.
-                    </td>
-                  </tr>
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    No clean contracts in this audited batch.
+                  </div>
                 )}
-              </tbody>
-            </table>
+              </div>
+            </div>
+
+            {/* HAS PROBLEM / ERRORS */}
+            <div className="rounded-xl border border-red-200 bg-red-50/20 overflow-hidden flex flex-col">
+              <div className="px-4 py-3 bg-red-50 border-b border-red-200/80 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle size={16} className="text-red-600" />
+                  <span className="text-sm font-bold text-red-950">Contracts With Problems / Errors</span>
+                </div>
+                <span className="badge badge-red">
+                  {summary.error_total ?? (summary.error_contracts?.length || 0)} Errors
+                </span>
+              </div>
+
+              <div className="p-3 space-y-2 max-h-[340px] overflow-y-auto">
+                {(summary.error_contracts || summary.anomalies || []).length > 0 ? (
+                  (summary.error_contracts || summary.anomalies).map((item) => (
+                    <div
+                      key={item.contract_id}
+                      className="p-3 rounded-lg bg-white border border-red-100 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-bold text-slate-900 font-mono">{item.contract_id}</span>
+                          <span className="text-xs font-semibold text-slate-700 truncate">{item.content_id}</span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={`text-xs font-bold ${item.difference < 0 ? 'text-red' : 'text-amber'}`}>
+                            {item.difference > 0 ? '+' : ''}₹{item.difference?.toLocaleString()}
+                          </span>
+                          <span className={`badge ${item.status === 'UNDERPAID' ? 'badge-red' : 'badge-amber'}`}>
+                            {item.status}
+                          </span>
+                        </div>
+                      </div>
+                      {Array.isArray(item.violations) && item.violations.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.violations.map((v, idx) => (
+                            <span key={idx} className="text-[11px] px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200/70">
+                              {v}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <div className="py-10 text-center text-xs text-emerald-700 font-medium">
+                    All audited contracts passed with zero errors!
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       ) : (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500">
-          Complete a trace run (through <strong>ReporterAgent</strong>) to generate the executive audit summary and anomaly breakdown.
+          Complete a trace run (through <strong>ReporterAgent</strong>) to see the Good vs. Error contract verification breakdown.
         </div>
       )}
     </div>
