@@ -4,3 +4,4 @@ sqlalchemy
 python-multipart
 pdfplumber
 psycopg2-binary
+psycopg[binary]

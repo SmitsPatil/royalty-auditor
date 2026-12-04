@@ -20,7 +20,9 @@ def _sanitize_database_url(raw_url: str) -> str:
     url = raw_url.strip()
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
-    if url.startswith("postgresql://"):
+    elif url.startswith("postgres+"):
+        url = "postgresql+" + url[len("postgres+"):]
+    if url.startswith("postgresql"):
         parsed = urlparse(url)
         if parsed.query:
             filtered = [
