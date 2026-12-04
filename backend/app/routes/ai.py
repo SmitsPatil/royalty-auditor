@@ -1,10 +1,9 @@
-import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.services.nlq_service import NLQService
+from app.services.nlq_service import NLQService, get_gemini_api_key
 
 router = APIRouter(prefix="/ai", tags=["AI Intelligence"])
 nlq_service = NLQService()
@@ -16,10 +15,11 @@ class NLQRequest(BaseModel):
 
 @router.get("/status")
 async def get_ai_status():
+    has_key = bool(get_gemini_api_key())
     return {
         "nlq_ready": True,
-        "gemini_configured": bool((os.getenv("GEMINI_API_KEY") or "").strip()),
-        "engine": "gemini+sql" if (os.getenv("GEMINI_API_KEY") or "").strip() else "sql-engine",
+        "gemini_configured": has_key,
+        "engine": "gemini+sql" if has_key else "sql-engine",
     }
 
 

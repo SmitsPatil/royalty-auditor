@@ -26,9 +26,18 @@ def _serialize_audit_row(row: AuditResult) -> dict:
     }
 
 
+def get_gemini_api_key() -> str:
+    """Return configured Gemini API key from standard environment variable names."""
+    for var_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "VITE_GEMINI_API_KEY"):
+        val = (os.getenv(var_name) or "").strip()
+        if val:
+            return val
+    return ""
+
+
 def _call_gemini_if_configured(question: str, context_data: dict) -> str | None:
     """Optionally synthesize a natural-language response via Gemini REST API when GEMINI_API_KEY is set."""
-    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    api_key = get_gemini_api_key()
     if not api_key:
         return None
 
@@ -42,24 +51,36 @@ def _call_gemini_if_configured(question: str, context_data: dict) -> str | None:
 
     payload = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 350},
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 512},
     }).encode("utf-8")
 
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    env_model = (os.getenv("GEMINI_MODEL") or "").strip()
+    candidate_models = []
+    for m in (env_model, "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash"):
+        if m and m not in candidate_models:
+            candidate_models.append(m)
 
-    try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-            candidates = body.get("candidates") or []
-            if candidates:
-                parts = candidates[0].get("content", {}).get("parts") or []
-                text = "".join(p.get("text", "") for p in parts).strip()
-                if text:
-                    return text
-    except Exception:
-        return None
+    for model in candidate_models:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                candidates = body.get("candidates") or []
+                if candidates:
+                    parts = candidates[0].get("content", {}).get("parts") or []
+                    text = "".join(
+                        p.get("text", "") for p in parts if not p.get("thought")
+                    ).strip()
+                    if text:
+                        return text
+        except urllib.error.HTTPError as exc:
+            # Try next model on 404 (deprecated/unavailable model) or transient server errors
+            if exc.code in (404, 429, 500, 502, 503):
+                continue
+            return None
+        except Exception:
+            continue
     return None
 
 
