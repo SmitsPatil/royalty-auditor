@@ -1,17 +1,21 @@
 import os
+import tempfile
 from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, Session
 from typing import Generator
 
+IS_VERCEL = os.getenv("VERCEL") == "1"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_SQLITE_URL = f"sqlite:///{(BACKEND_DIR / 'lrac.db').as_posix()}"
+SQLITE_PATH = (Path(tempfile.gettempdir()) / "lrac.db") if IS_VERCEL else (BACKEND_DIR / "lrac.db")
+DEFAULT_SQLITE_URL = f"sqlite:///{SQLITE_PATH.as_posix()}"
 
-# Database URL from environment or local SQLite fallback in backend/lrac.db
-# Vercel provides POSTGRES_URL, others often use DATABASE_URL
+# Database URL from environment or SQLite fallback (/tmp/lrac.db on Vercel, backend/lrac.db locally)
+# Vercel/Neon provides POSTGRES_URL or DATABASE_URL
 SQLALCHEMY_DATABASE_URL = (
     os.getenv("POSTGRES_URL")
     or os.getenv("DATABASE_URL")
+    or os.getenv("POSTGRES_URL_NON_POOLING")
     or DEFAULT_SQLITE_URL
 )
 
@@ -25,7 +29,9 @@ IS_SQLITE = SQLALCHEMY_DATABASE_URL.startswith("sqlite")
 connect_args = {"check_same_thread": False} if IS_SQLITE else {}
 
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args=connect_args
+    SQLALCHEMY_DATABASE_URL,
+    connect_args=connect_args,
+    pool_pre_ping=True,
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

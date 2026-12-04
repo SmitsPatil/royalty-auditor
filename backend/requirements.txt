@@ -3,5 +3,4 @@ uvicorn
 sqlalchemy
 python-multipart
 pdfplumber
-firebase-admin
 psycopg2-binary
